@@ -43,6 +43,14 @@ class RemoteActivity : BaseActivity() {
             binding.hint.text = getString(R.string.remote_starting)
         }
 
+        /* STOP：遥控和巡线时都能立即停车 */
+        binding.btnStop.setOnClickListener {
+            repeatJob?.cancel()
+            repeatJob = null
+            send("X")
+            binding.hint.text = getString(R.string.remote_stopped)
+        }
+
         lifecycleScope.launch {
             ImageStore.latest.collect { frame ->
                 if (frame != null) binding.imageView.setImageBitmap(ImageEnhancer.toBitmap(frame))

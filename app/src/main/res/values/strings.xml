@@ -188,4 +188,5 @@
     <string name="remote_starting">已发送 START，等待进入巡线</string>
     <string name="card_remote">遥控</string>
     <string name="card_remote_sub">图传 + 前进/后退/原地转 + START</string>
+    <string name="remote_stop">STOP 停车</string>
 </resources>

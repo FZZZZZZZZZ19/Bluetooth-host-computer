@@ -89,4 +89,12 @@
             android:layout_weight="1"
             android:text="@string/remote_start" />
     </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnStop"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="?attr/colorError"
+        android:text="@string/remote_stop" />
 </LinearLayout>
