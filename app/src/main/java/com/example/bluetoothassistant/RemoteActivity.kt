@@ -86,8 +86,15 @@ class RemoteActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 命令帧：$ 开头 + 命令字符 + 两位十六进制校验(字符 ^ 0x5A) + CRLF。
+     * 固件校验不过就丢弃，避免半截数据被误当成命令。
+     */
     private fun send(cmd: String) {
-        connection.send((cmd + "\n").toByteArray())
+        val c = cmd[0]
+        val chk = (c.code xor 0x5A) and 0xFF
+        val frame = "$" + c + "%02X".format(chk) + "\r\n"
+        connection.send(frame.toByteArray())
     }
 
     override fun onPause() {
