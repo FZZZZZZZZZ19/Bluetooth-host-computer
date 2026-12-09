@@ -175,4 +175,5 @@
     <string name="update_install_permission">需要允许本应用安装未知应用才能自动安装</string>
     <string name="update_no_digest">该版本未提供校验摘要，已按大小校验</string>
     <string name="update_wrong_file">下载到的包是 %1$s，不是更新的版本（当前 %2$s），已删除</string>
+    <string name="image_history">历史图片</string>
 </resources>

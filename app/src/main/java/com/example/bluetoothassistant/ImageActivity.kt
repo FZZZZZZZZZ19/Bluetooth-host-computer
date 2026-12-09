@@ -2,6 +2,11 @@ package com.example.bluetoothassistant
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.os.Bundle
 import android.view.MenuItem
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +27,10 @@ class ImageActivity : BaseActivity() {
     private var current: ImageFrameParser.ImageFrame? = null
     private var good = 0
     private var bad = 0
+
+    private companion object {
+        const val SCALE = 4
+    }
 
     private val savePngLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -48,6 +57,8 @@ class ImageActivity : BaseActivity() {
                 if (current == null) binding.imageInfo.text = "等待图像…  帧 $g · 坏帧 $b"
             }
         }
+
+        binding.btnHistory.setOnClickListener { showHistory() }
 
         binding.btnSavePng.setOnClickListener {
             val frame = current ?: return@setOnClickListener
@@ -80,12 +91,69 @@ class ImageActivity : BaseActivity() {
         return super.onOptionsItemSelected(item)
     }
 
+    /** 4 位灰度动态范围小、原尺寸也小：先拉满对比度，再 4 倍双线性放大，最后锐化边缘。 */
     private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap {
-        val px = IntArray(frame.width * frame.height)
-        for (i in px.indices) {
-            val g = frame.gray[i].toInt() and 0xff
-            px[i] = Color.rgb(g, g, g)
+        val w = frame.width
+        val h = frame.height
+        var lo = 255
+        var hi = 0
+        for (b in frame.gray) {
+            val g = b.toInt() and 0xff
+            if (g < lo) lo = g
+            if (g > hi) hi = g
         }
-        return Bitmap.createBitmap(px, frame.width, frame.height, Bitmap.Config.ARGB_8888)
+        val span = (hi - lo).coerceAtLeast(1)
+        val small = IntArray(w * h)
+        for (i in small.indices) {
+            val g = (((frame.gray[i].toInt() and 0xff) - lo) * 255 / span).coerceIn(0, 255)
+            small[i] = Color.rgb(g, g, g)
+        }
+        val src = Bitmap.createBitmap(small, w, h, Bitmap.Config.ARGB_8888)
+        val sw = w * SCALE
+        val sh = h * SCALE
+        val big = Bitmap.createScaledBitmap(src, sw, sh, true)
+        src.recycle()
+
+        /* 3x3 锐化（unsharp 近似）：中心 5，四邻 -1 */
+        val inPx = IntArray(sw * sh)
+        big.getPixels(inPx, 0, sw, 0, 0, sw, sh)
+        big.recycle()
+        val outPx = inPx.copyOf()
+        for (y in 1 until sh - 1) {
+            val row = y * sw
+            for (x in 1 until sw - 1) {
+                val c = inPx[row + x] and 0xff
+                val sum = 5 * c -
+                    (inPx[row - sw + x] and 0xff) - (inPx[row + sw + x] and 0xff) -
+                    (inPx[row + x - 1] and 0xff) - (inPx[row + x + 1] and 0xff)
+                val g = sum.coerceIn(0, 255)
+                outPx[row + x] = Color.rgb(g, g, g)
+            }
+        }
+        return Bitmap.createBitmap(outPx, sw, sh, Bitmap.Config.ARGB_8888)
+    }
+
+    /** 历史列表：选一张显示 */
+    private fun showHistory() {
+        val list = ImageStore.history.value
+        if (list.isEmpty()) return
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        val labels = list.mapIndexed { i, e ->
+            "#%d  %s  (序号 %d)".format(i + 1, fmt.format(Date(e.at)), e.frame.seq)
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.image_history))
+            .setItems(labels) { _, which ->
+                val frame = list[which].frame
+                current = frame
+                binding.imageView.setImageBitmap(toBitmap(frame))
+                binding.btnSavePng.isEnabled = true
+                binding.imageInfo.text = getString(
+                    com.example.bluetoothassistant.R.string.image_info,
+                    frame.seq, frame.width, frame.height
+                ) + "  帧 $good · 坏帧 $bad"
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 }
