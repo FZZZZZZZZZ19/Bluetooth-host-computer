@@ -20,10 +20,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.bluetoothassistant.base.BaseActivity
 import com.example.bluetoothassistant.bluetooth.ConnectionManager
+import com.example.bluetoothassistant.bluetooth.IncomingRouter
 import com.example.bluetoothassistant.bluetooth.HexUtils
 import com.example.bluetoothassistant.databinding.ActivityTerminalBinding
-import com.example.bluetoothassistant.image.ImageFrameParser
-import com.example.bluetoothassistant.image.ImageStore
 import com.example.bluetoothassistant.databinding.DialogSliderControlBinding
 import com.example.bluetoothassistant.databinding.ItemSliderControlBinding
 import com.example.bluetoothassistant.model.CommandEncoding
@@ -85,9 +84,6 @@ class TerminalActivity : BaseActivity() {
             }
         }
 
-    /** 蓝牙图传：先从字节流里拆出图像帧，剩下的字节才进文本日志 */
-    private val imageParser = ImageFrameParser({ frame -> ImageStore.put(frame) }, { ImageStore.bad() })
-
     private var renderPending = false
 
     private val logEntries = ArrayDeque<LogEntry>()
@@ -119,10 +115,8 @@ class TerminalActivity : BaseActivity() {
             connection.state.collect { onConnectionState(it) }
         }
         lifecycleScope.launch {
-            connection.incoming.collect { data ->
-                val text = imageParser.feed(data)
-                if (text.isNotEmpty()) appendLog(true, text)
-            }
+            /* 图像帧在 IncomingRouter 里被消费，这里只拿到剩下的文本 */
+            IncomingRouter.text.collect { data -> appendLog(true, data) }
         }
 
         refreshQuickCommands()
