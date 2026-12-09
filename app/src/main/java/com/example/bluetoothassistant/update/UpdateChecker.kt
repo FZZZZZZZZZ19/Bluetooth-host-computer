@@ -11,18 +11,37 @@ object UpdateChecker {
     private const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val USER_AGENT = "BluetoothSerialAssistant-updater"
 
-    /** 查询最新 Release；网络错误或无 APK 时抛出异常由调用方处理 */
+    /**
+     * 查询最新 Release。
+     * 走 /releases/latest 的 302 跳转拿 tag，不碰 api.github.com —— 那个接口匿名限流 60 次/小时，
+     * 很容易 403。APK 名字按约定拼出来（发布时保持 BluetoothSerialAssistant-<tag>.apk）。
+     */
     fun fetchLatest(): ReleaseInfo {
-        val conn = (URL(LATEST_API).openConnection() as HttpURLConnection).apply {
+        val tag = latestTag() ?: error("无法获取最新版本（检查网络后重试）")
+        val name = "BluetoothSerialAssistant-$tag.apk"
+        return ReleaseInfo(
+            tag = tag,
+            apkName = name,
+            apkUrl = "https://github.com/$REPO/releases/download/$tag/$name",
+            apkSize = 0,          /* 未知：下载后按 APK 内的 versionCode 校验 */
+            sha256Hex = null
+        )
+    }
+
+    /** 从 https://github.com/OWNER/REPO/releases/latest 的跳转地址里取 tag */
+    private fun latestTag(): String? {
+        val conn = (URL("https://github.com/$REPO/releases/latest").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             connectTimeout = 10_000
             readTimeout = 15_000
             setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Accept", "application/vnd.github+json")
         }
-        try {
-            if (conn.responseCode != 200) error("GitHub 返回 ${conn.responseCode}")
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            return ReleaseInfo.parse(body) ?: error("最新版本没有 APK 文件")
+        return try {
+            val location = conn.getHeaderField("Location")
+            val code = conn.responseCode
+            if (code in 300..399 && location != null) {
+                Regex("/tag/([^/?#]+)").find(location)?.groupValues?.get(1)
+            } else null
         } finally {
             conn.disconnect()
         }
