@@ -1,7 +1,22 @@
 package com.example.bluetoothassistant
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.ArrayAdapter
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import com.example.bluetoothassistant.update.ReleaseInfo
+import com.example.bluetoothassistant.update.UpdateChecker
+import com.example.bluetoothassistant.update.VersionCompare
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.appcompat.app.AppCompatDelegate
 import com.example.bluetoothassistant.base.BaseActivity
 import com.example.bluetoothassistant.databinding.ActivitySettingsBinding
@@ -29,6 +44,67 @@ class SettingsActivity : BaseActivity() {
         initLineEnding()
         initSwitches()
         binding.aboutVersion.text = BuildConfig.VERSION_NAME
+        binding.btnCheckUpdate.setOnClickListener { checkForUpdate() }
+    }
+
+    /** 设置页显示一条短提示（无 FAB 的页面用 Snackbar） */
+    private fun toast(msg: String) {
+        Snackbar.make(binding.root, msg, Snackbar.LENGTH_LONG).show()
+    }
+
+    /** 检查更新：查询 GitHub 最新 Release，比版本号，弹窗询问是否下载安装 */
+    private fun checkForUpdate() {
+        binding.btnCheckUpdate.isEnabled = false
+        lifecycleScope.launch {
+            val release = runCatching { withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() } }
+                .onFailure { toast(getString(R.string.update_failed, it.message ?: "网络错误")) }
+                .getOrNull()
+            binding.btnCheckUpdate.isEnabled = true
+            if (release == null) return@launch
+            if (VersionCompare.compare(release.tag, BuildConfig.VERSION_NAME) <= 0) {
+                toast(getString(R.string.update_latest))
+                return@launch
+            }
+            MaterialAlertDialogBuilder(this@SettingsActivity)
+                .setTitle(getString(R.string.update_found, release.tag, BuildConfig.VERSION_NAME))
+                .setMessage(if (release.sha256Hex == null) release.apkName + "  " + getString(R.string.update_no_digest) else release.apkName)
+                .setPositiveButton(R.string.update_download) { _, _ -> downloadAndInstall(release) }
+                .setNegativeButton(R.string.update_cancel, null)
+                .show()
+        }
+    }
+
+    /** 下载后校验 SHA-256，再交给系统安装器 */
+    private fun downloadAndInstall(release: ReleaseInfo) {
+        lifecycleScope.launch {
+            val dir = File(externalCacheDir ?: cacheDir, "updates").apply { mkdirs() }
+            val apk = File(dir, "update.apk")
+            apk.delete()
+            try {
+                withContext(Dispatchers.IO) { UpdateChecker.download(release, apk) }
+            } catch (e: Exception) {
+                apk.delete()
+                toast(getString(R.string.update_failed, e.message ?: "下载失败"))
+                return@launch
+            }
+            install(apk)
+        }
+    }
+
+    private fun install(apk: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            toast(getString(R.string.update_install_permission))
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
     }
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {

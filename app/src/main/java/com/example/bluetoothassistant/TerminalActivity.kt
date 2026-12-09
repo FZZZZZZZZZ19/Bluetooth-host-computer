@@ -181,6 +181,10 @@ class TerminalActivity : BaseActivity() {
                 saveLogLauncher.launch("bluetooth_log.txt")
                 true
             }
+            R.id.action_image -> {
+                startActivity(android.content.Intent(this, ImageActivity::class.java))
+                true
+            }
             R.id.action_commands -> {
                 startActivity(Intent(this, CommandActivity::class.java))
                 true

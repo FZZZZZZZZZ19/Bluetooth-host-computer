@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 更新下载的 APK 存在应用外部缓存目录下的 updates/ 中 -->
+    <external-cache-path name="updates" path="updates/" />
+    <cache-path name="updates_cache" path="updates/" />
+</paths>
