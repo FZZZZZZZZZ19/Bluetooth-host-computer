@@ -22,6 +22,8 @@ import com.example.bluetoothassistant.base.BaseActivity
 import com.example.bluetoothassistant.bluetooth.ConnectionManager
 import com.example.bluetoothassistant.bluetooth.HexUtils
 import com.example.bluetoothassistant.databinding.ActivityTerminalBinding
+import com.example.bluetoothassistant.image.ImageFrameParser
+import com.example.bluetoothassistant.image.ImageStore
 import com.example.bluetoothassistant.databinding.DialogSliderControlBinding
 import com.example.bluetoothassistant.databinding.ItemSliderControlBinding
 import com.example.bluetoothassistant.model.CommandEncoding
@@ -83,6 +85,9 @@ class TerminalActivity : BaseActivity() {
             }
         }
 
+    /** 蓝牙图传：先从字节流里拆出图像帧，剩下的字节才进文本日志 */
+    private val imageParser = ImageFrameParser({ frame -> ImageStore.put(frame) }, { ImageStore.bad() })
+
     private val logEntries = ArrayDeque<LogEntry>()
     private val logBuilder = StringBuilder()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
@@ -112,7 +117,10 @@ class TerminalActivity : BaseActivity() {
             connection.state.collect { onConnectionState(it) }
         }
         lifecycleScope.launch {
-            connection.incoming.collect { data -> appendLog(true, data) }
+            connection.incoming.collect { data ->
+                val text = imageParser.feed(data)
+                if (text.isNotEmpty()) appendLog(true, text)
+            }
         }
 
         refreshQuickCommands()

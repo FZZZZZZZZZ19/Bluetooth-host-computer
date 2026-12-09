@@ -20,6 +20,8 @@ class ImageActivity : BaseActivity() {
 
     private lateinit var binding: ActivityImageBinding
     private var current: ImageFrameParser.ImageFrame? = null
+    private var good = 0
+    private var bad = 0
 
     private val savePngLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -39,6 +41,14 @@ class ImageActivity : BaseActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
+        lifecycleScope.launch {
+            ImageStore.stats.collect { (g, b) ->
+                good = g
+                bad = b
+                if (current == null) binding.imageInfo.text = "等待图像…  帧 $g · 坏帧 $b"
+            }
+        }
+
         binding.btnSavePng.setOnClickListener {
             val frame = current ?: return@setOnClickListener
             savePngLauncher.launch("picture_%05d.png".format(frame.seq))
@@ -54,7 +64,7 @@ class ImageActivity : BaseActivity() {
                 } else {
                     binding.imageInfo.text = getString(
                         com.example.bluetoothassistant.R.string.image_info, frame.seq, frame.width, frame.height
-                    )
+                    ) + "  帧 $good · 坏帧 $bad"
                     binding.imageView.setImageBitmap(toBitmap(frame))
                     binding.btnSavePng.isEnabled = true
                 }

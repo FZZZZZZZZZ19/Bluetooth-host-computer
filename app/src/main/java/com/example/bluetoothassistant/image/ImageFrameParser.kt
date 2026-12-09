@@ -12,7 +12,8 @@ import java.util.zip.CRC32
  *
  * 字节流里可能夹着普通文本（如 VOFA 数据），不属于图像帧的字节会原样返回给调用方。
  */
-class ImageFrameParser(private val onImage: (ImageFrame) -> Unit) {
+class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
+                       private val onBadFrame: () -> Unit = {}) {
 
     /** 一张解码后的灰度图（每像素 0..255） */
     class ImageFrame(val seq: Int, val width: Int, val height: Int, val gray: ByteArray)
@@ -59,7 +60,8 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit) {
                 onImage(ImageFrame(seq, w, h, unpack(buf, i + HEADER, w, h)))
                 pos = i + total
             } else {
-                // 校验失败：这个魔术字不是真的帧头，按普通字节放行，继续往后找
+                // 校验失败：帧到了但内容坏了（通常是链路丢字节），计数后按普通字节放行
+                onBadFrame()
                 passthrough.write(buf[i].toInt())
                 pos = i + 1
             }
