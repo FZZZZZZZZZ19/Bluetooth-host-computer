@@ -176,4 +176,16 @@
     <string name="update_no_digest">该版本未提供校验摘要，已按大小校验</string>
     <string name="update_wrong_file">下载到的包是 %1$s，不是更新的版本（当前 %2$s），已删除</string>
     <string name="image_history">历史图片</string>
+    <string name="remote_title">遥控</string>
+    <string name="remote_up">前进</string>
+    <string name="remote_down">后退</string>
+    <string name="remote_left">左转</string>
+    <string name="remote_right">右转</string>
+    <string name="remote_start">START</string>
+    <string name="remote_idle">按住方向键行驶，松手停车</string>
+    <string name="remote_moving">%1$s 中…</string>
+    <string name="remote_stopped">已停车</string>
+    <string name="remote_starting">已发送 START，等待进入巡线</string>
+    <string name="card_remote">遥控</string>
+    <string name="card_remote_sub">图传 + 前进/后退/原地转 + START</string>
 </resources>

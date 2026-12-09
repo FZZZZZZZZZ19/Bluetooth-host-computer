@@ -38,6 +38,9 @@ class HomeActivity : BaseActivity() {
         binding.cardSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        binding.cardRemote.setOnClickListener {
+            startActivity(Intent(this, RemoteActivity::class.java))
+        }
 
         lifecycleScope.launch {
             connection.state.collect { updateStatusCard(it) }

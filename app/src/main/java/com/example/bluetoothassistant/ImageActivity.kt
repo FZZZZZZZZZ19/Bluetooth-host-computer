@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.bluetoothassistant.base.BaseActivity
 import com.example.bluetoothassistant.databinding.ActivityImageBinding
 import com.example.bluetoothassistant.image.ImageFrameParser
+import com.example.bluetoothassistant.image.ImageEnhancer
 import com.example.bluetoothassistant.image.ImageStore
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -27,10 +28,6 @@ class ImageActivity : BaseActivity() {
     private var current: ImageFrameParser.ImageFrame? = null
     private var good = 0
     private var bad = 0
-
-    private companion object {
-        const val SCALE = 4
-    }
 
     private val savePngLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -91,47 +88,7 @@ class ImageActivity : BaseActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    /** 4 位灰度动态范围小、原尺寸也小：拉满对比度，4 倍双线性放大，再做一次 3x3 锐化。 */
-    private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap {
-        val w = frame.width
-        val h = frame.height
-        var lo = 255
-        var hi = 0
-        for (b in frame.gray) {
-            val g = b.toInt() and 0xff
-            if (g < lo) lo = g
-            if (g > hi) hi = g
-        }
-        val span = (hi - lo).coerceAtLeast(1)
-        val small = IntArray(w * h)
-        for (i in small.indices) {
-            val g = (((frame.gray[i].toInt() and 0xff) - lo) * 255 / span).coerceIn(0, 255)
-            small[i] = Color.rgb(g, g, g)
-        }
-        val src = Bitmap.createBitmap(small, w, h, Bitmap.Config.ARGB_8888)
-        val sw = w * SCALE
-        val sh = h * SCALE
-        val big = Bitmap.createScaledBitmap(src, sw, sh, true)
-        src.recycle()
-
-        /* 3x3 锐化：中心 5、四邻 -1 */
-        val inPx = IntArray(sw * sh)
-        big.getPixels(inPx, 0, sw, 0, 0, sw, sh)
-        big.recycle()
-        val outPx = inPx.copyOf()
-        for (y in 1 until sh - 1) {
-            val row = y * sw
-            for (x in 1 until sw - 1) {
-                val c = inPx[row + x] and 0xff
-                val sum = 5 * c -
-                    (inPx[row - sw + x] and 0xff) - (inPx[row + sw + x] and 0xff) -
-                    (inPx[row + x - 1] and 0xff) - (inPx[row + x + 1] and 0xff)
-                val g = sum.coerceIn(0, 255)
-                outPx[row + x] = Color.rgb(g, g, g)
-            }
-        }
-        return Bitmap.createBitmap(outPx, sw, sh, Bitmap.Config.ARGB_8888)
-    }
+    private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap = ImageEnhancer.toBitmap(frame)
 
     /** 历史列表：选一张显示 */
     private fun showHistory() {

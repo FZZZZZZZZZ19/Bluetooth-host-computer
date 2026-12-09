@@ -79,6 +79,10 @@
         </provider>
 
         <activity
+            android:name=".RemoteActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ImageActivity"
             android:exported="false" />
 

@@ -1,0 +1,99 @@
+package com.example.bluetoothassistant
+
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.View
+import androidx.lifecycle.lifecycleScope
+import com.example.bluetoothassistant.base.BaseActivity
+import com.example.bluetoothassistant.bluetooth.ConnectionManager
+import com.example.bluetoothassistant.databinding.ActivityRemoteBinding
+import com.example.bluetoothassistant.image.ImageEnhancer
+import com.example.bluetoothassistant.image.ImageStore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * 遥控页：上方实时图像，下方方向键 + START。
+ * 按住方向键期间每 300 ms 重发一次（固件 800 ms 无命令即停），松手发送 S。
+ * START 发送 P，让车按主菜单 start 的流程进入巡线。
+ */
+class RemoteActivity : BaseActivity() {
+
+    private lateinit var binding: ActivityRemoteBinding
+    private val connection: ConnectionManager get() = (application as App).connectionManager
+    private var repeatJob: Job? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityRemoteBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        setSupportActionBar(binding.toolbar)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+
+        bindHold(binding.btnUp, "F")
+        bindHold(binding.btnDown, "B")
+        bindHold(binding.btnLeft, "L")
+        bindHold(binding.btnRight, "R")
+        binding.btnStart.setOnClickListener {
+            send("P")
+            binding.hint.text = getString(R.string.remote_starting)
+        }
+
+        lifecycleScope.launch {
+            ImageStore.latest.collect { frame ->
+                if (frame != null) binding.imageView.setImageBitmap(ImageEnhancer.toBitmap(frame))
+            }
+        }
+    }
+
+    /** 按住持续发，松手发 S。 */
+    private fun bindHold(view: View, cmd: String) {
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    repeatJob?.cancel()
+                    send(cmd)
+                    binding.hint.text = getString(R.string.remote_moving, cmd)
+                    repeatJob = lifecycleScope.launch {
+                        while (isActive) {
+                            delay(300)
+                            send(cmd)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    repeatJob?.cancel()
+                    repeatJob = null
+                    send("S")
+                    binding.hint.text = getString(R.string.remote_stopped)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun send(cmd: String) {
+        connection.send((cmd + "\n").toByteArray())
+    }
+
+    override fun onPause() {
+        super.onPause()
+        repeatJob?.cancel()
+        repeatJob = null
+        send("S")   /* 离开页面一定停车 */
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) {
+            finish()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
+    }
+}
