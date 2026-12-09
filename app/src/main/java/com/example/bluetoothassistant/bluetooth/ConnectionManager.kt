@@ -6,25 +6,28 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.example.bluetoothassistant.model.ConnectionMode
 import com.example.bluetoothassistant.model.ConnectionState
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import java.util.UUID
 
 /**
  * 全局连接管理器：同时管理经典蓝牙与 BLE 会话，
- * 对外暴露连接状态 StateFlow 与接收数据 SharedFlow。
+ * 对外暴露连接状态 StateFlow 与接收数据 Flow。
+ *
+ * 接收用无界 Channel 而不是 SharedFlow(extraBufferCapacity)：SharedFlow 的 tryEmit 在消费者
+ * 跟不上时会静默丢弃数据，图像帧缺一段就整帧 CRC 失败、只剩乱码。
  */
 class ConnectionManager(private val context: Context) {
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
-    private val _incoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 128)
-    val incoming: SharedFlow<ByteArray> = _incoming.asSharedFlow()
+    private val _incoming = Channel<ByteArray>(Channel.UNLIMITED)
+    val incoming: Flow<ByteArray> = _incoming.receiveAsFlow()
 
     private var classic: ClassicSession? = null
     private var ble: BleSession? = null
@@ -90,7 +93,7 @@ class ConnectionManager(private val context: Context) {
         var session: ClassicSession? = null
         session = ClassicSession(
             device = device,
-            onData = { data -> _incoming.tryEmit(data) },
+            onData = { data -> _incoming.trySend(data) },
             onState = { s ->
                 if (s is ConnectionState.Connected) {
                     saveLastConnection(
@@ -114,7 +117,7 @@ class ConnectionManager(private val context: Context) {
         session = BleSession(
             context = context,
             device = device,
-            onData = { data -> _incoming.tryEmit(data) },
+            onData = { data -> _incoming.trySend(data) },
             onState = { s ->
                 if (s is ConnectionState.Connected) {
                     saveLastConnection(
