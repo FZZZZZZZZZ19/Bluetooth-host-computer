@@ -190,4 +190,6 @@
     <string name="card_remote_sub">图传 + 前进/后退/原地转 + START</string>
     <string name="remote_stop">STOP 停车</string>
     <string name="remote_no_image">等待图像…（按方向键后车会开摄像头）</string>
+    <string name="remote_stats_empty">帧 0 · 坏帧 0</string>
+    <string name="remote_stats">帧 %1$d · 坏帧 %2$d</string>
 </resources>

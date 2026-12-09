@@ -55,6 +55,12 @@ class RemoteActivity : BaseActivity() {
         }
 
         lifecycleScope.launch {
+            ImageStore.stats.collect { (ok, bad) ->
+                binding.stats.text = getString(R.string.remote_stats, ok, bad)
+            }
+        }
+
+        lifecycleScope.launch {
             ImageStore.latest.collect { frame ->
                 if (frame == null) {
                     binding.hint.text = getString(R.string.remote_no_image)
