@@ -29,7 +29,8 @@ class ImageActivity : BaseActivity() {
     private var bad = 0
 
     private companion object {
-        const val SCALE = 4
+        const val SCALE = 6          /* 放大倍数 */
+        const val SHARPEN_PASSES = 2 /* 锐化遍数 */
     }
 
     private val savePngLauncher =
@@ -91,46 +92,82 @@ class ImageActivity : BaseActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    /** 4 位灰度动态范围小、原尺寸也小：先拉满对比度，再 4 倍双线性放大，最后锐化边缘。 */
+    /**
+     * 画质处理链：中值去噪 -> 对比度拉满 -> 6 倍双线性放大 -> 两遍 3x3 锐化。
+     * 源图只有 4 位灰度，先去噪再锐化，否则噪点会被一起放大。
+     */
     private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap {
         val w = frame.width
         val h = frame.height
+        val raw = IntArray(w * h) { frame.gray[it].toInt() and 0xff }
+        val clean = median3x3(raw, w, h)
+
         var lo = 255
         var hi = 0
-        for (b in frame.gray) {
-            val g = b.toInt() and 0xff
-            if (g < lo) lo = g
-            if (g > hi) hi = g
+        for (v in clean) {
+            if (v < lo) lo = v
+            if (v > hi) hi = v
         }
         val span = (hi - lo).coerceAtLeast(1)
-        val small = IntArray(w * h)
-        for (i in small.indices) {
-            val g = (((frame.gray[i].toInt() and 0xff) - lo) * 255 / span).coerceIn(0, 255)
-            small[i] = Color.rgb(g, g, g)
+        val grey = IntArray(w * h)
+        for (i in grey.indices) {
+            val g = (((clean[i] - lo) * 255) / span).coerceIn(0, 255)
+            grey[i] = Color.rgb(g, g, g)
         }
-        val src = Bitmap.createBitmap(small, w, h, Bitmap.Config.ARGB_8888)
+
+        val src = Bitmap.createBitmap(grey, w, h, Bitmap.Config.ARGB_8888)
         val sw = w * SCALE
         val sh = h * SCALE
         val big = Bitmap.createScaledBitmap(src, sw, sh, true)
         src.recycle()
 
-        /* 3x3 锐化（unsharp 近似）：中心 5，四邻 -1 */
-        val inPx = IntArray(sw * sh)
-        big.getPixels(inPx, 0, sw, 0, 0, sw, sh)
+        var px = IntArray(sw * sh)
+        big.getPixels(px, 0, sw, 0, 0, sw, sh)
         big.recycle()
-        val outPx = inPx.copyOf()
-        for (y in 1 until sh - 1) {
-            val row = y * sw
-            for (x in 1 until sw - 1) {
-                val c = inPx[row + x] and 0xff
-                val sum = 5 * c -
-                    (inPx[row - sw + x] and 0xff) - (inPx[row + sw + x] and 0xff) -
-                    (inPx[row + x - 1] and 0xff) - (inPx[row + x + 1] and 0xff)
+        repeat(SHARPEN_PASSES) { px = sharpen3x3(px, sw, sh) }
+        return Bitmap.createBitmap(px, sw, sh, Bitmap.Config.ARGB_8888)
+    }
+
+    /** 3x3 中值滤波：去掉 4 位量化带来的孤立噪点，边缘保留得比均值滤波好。 */
+    private fun median3x3(src: IntArray, w: Int, h: Int): IntArray {
+        val out = IntArray(src.size)
+        val win = IntArray(9)
+        for (y in 0 until h) for (x in 0 until w) {
+            var n = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val yy = (y + dy).coerceIn(0, h - 1)
+                val xx = (x + dx).coerceIn(0, w - 1)
+                win[n++] = src[yy * w + xx]
+            }
+            /* 9 个数插入排序取中值 */
+            for (a in 1 until 9) {
+                val v = win[a]
+                var b = a - 1
+                while (b >= 0 && win[b] > v) {
+                    win[b + 1] = win[b]
+                    b--
+                }
+                win[b + 1] = v
+            }
+            out[y * w + x] = win[4]
+        }
+        return out
+    }
+
+    /** 3x3 锐化：中心 5、四邻 -1。跑两遍能明显提亮边缘，代价是更容易出硬边。 */
+    private fun sharpen3x3(src: IntArray, w: Int, h: Int): IntArray {
+        val out = src.copyOf()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val c = src[row + x] and 0xff
+                val sum = 5 * c - (src[row - w + x] and 0xff) - (src[row + w + x] and 0xff) -
+                    (src[row + x - 1] and 0xff) - (src[row + x + 1] and 0xff)
                 val g = sum.coerceIn(0, 255)
-                outPx[row + x] = Color.rgb(g, g, g)
+                out[row + x] = Color.rgb(g, g, g)
             }
         }
-        return Bitmap.createBitmap(outPx, sw, sh, Bitmap.Config.ARGB_8888)
+        return out
     }
 
     /** 历史列表：选一张显示 */
