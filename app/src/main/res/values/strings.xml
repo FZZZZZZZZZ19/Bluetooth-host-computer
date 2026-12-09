@@ -189,4 +189,5 @@
     <string name="card_remote">遥控</string>
     <string name="card_remote_sub">图传 + 前进/后退/原地转 + START</string>
     <string name="remote_stop">STOP 停车</string>
+    <string name="remote_no_image">等待图像…（按方向键后车会开摄像头）</string>
 </resources>

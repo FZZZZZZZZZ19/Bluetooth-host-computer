@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.bluetoothassistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "2.0.2"
+        versionCode = 15
+        versionName = "2.0.3"
     }
 
     signingConfigs {

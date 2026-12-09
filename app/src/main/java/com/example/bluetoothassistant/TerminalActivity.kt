@@ -88,6 +88,8 @@ class TerminalActivity : BaseActivity() {
     /** 蓝牙图传：先从字节流里拆出图像帧，剩下的字节才进文本日志 */
     private val imageParser = ImageFrameParser({ frame -> ImageStore.put(frame) }, { ImageStore.bad() })
 
+    private var renderPending = false
+
     private val logEntries = ArrayDeque<LogEntry>()
     private val logBuilder = StringBuilder()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
@@ -240,8 +242,15 @@ class TerminalActivity : BaseActivity() {
         if (logBuilder.length > MAX_LOG_CHARS) {
             logBuilder.delete(0, logBuilder.length / 2)
         }
-        binding.logView.text = colorizeLog(logBuilder.toString())
-        binding.logScroll.post { binding.logScroll.fullScroll(View.FOCUS_DOWN) }
+        /* 限流：图传时数据块很密，每次重绘整段日志会卡住主线程 */
+        if (!renderPending) {
+            renderPending = true
+            binding.logView.postDelayed({
+                renderPending = false
+                binding.logView.text = colorizeLog(logBuilder.toString())
+                binding.logScroll.fullScroll(View.FOCUS_DOWN)
+            }, 100)
+        }
     }
 
     private fun rerenderLog() {

@@ -16,8 +16,12 @@ import com.example.bluetoothassistant.databinding.ActivityImageBinding
 import com.example.bluetoothassistant.image.ImageFrameParser
 import com.example.bluetoothassistant.image.ImageEnhancer
 import com.example.bluetoothassistant.image.ImageStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 蓝牙图传页：显示最近一张图像（每像素 4 位灰度放大显示），可保存为 PNG。
@@ -28,6 +32,7 @@ class ImageActivity : BaseActivity() {
     private var current: ImageFrameParser.ImageFrame? = null
     private var good = 0
     private var bad = 0
+    private var decodeJob: Job? = null
 
     private val savePngLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -73,7 +78,7 @@ class ImageActivity : BaseActivity() {
                     binding.imageInfo.text = getString(
                         com.example.bluetoothassistant.R.string.image_info, frame.seq, frame.width, frame.height
                     ) + "  帧 $good · 坏帧 $bad"
-                    binding.imageView.setImageBitmap(toBitmap(frame))
+                    showAsync(frame)
                     binding.btnSavePng.isEnabled = true
                 }
             }
@@ -90,6 +95,15 @@ class ImageActivity : BaseActivity() {
 
     private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap = ImageEnhancer.toBitmap(frame)
 
+    /** 解码与锐化放到后台线程，主线程只负责设置图片。 */
+    private fun showAsync(frame: ImageFrameParser.ImageFrame) {
+        decodeJob?.cancel()
+        decodeJob = lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.Default) { ImageEnhancer.toBitmap(frame) }
+            if (isActive) binding.imageView.setImageBitmap(bmp)
+        }
+    }
+
     /** 历史列表：选一张显示 */
     private fun showHistory() {
         val list = ImageStore.history.value
@@ -103,7 +117,7 @@ class ImageActivity : BaseActivity() {
             .setItems(labels) { _, which ->
                 val frame = list[which].frame
                 current = frame
-                binding.imageView.setImageBitmap(toBitmap(frame))
+                showAsync(frame)
                 binding.btnSavePng.isEnabled = true
                 binding.imageInfo.text = getString(
                     com.example.bluetoothassistant.R.string.image_info,

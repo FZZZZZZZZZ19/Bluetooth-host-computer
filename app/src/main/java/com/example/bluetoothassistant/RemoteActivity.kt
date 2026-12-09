@@ -11,10 +11,12 @@ import com.example.bluetoothassistant.bluetooth.ConnectionManager
 import com.example.bluetoothassistant.databinding.ActivityRemoteBinding
 import com.example.bluetoothassistant.image.ImageEnhancer
 import com.example.bluetoothassistant.image.ImageStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 遥控页：上方实时图像，下方方向键 + START。
@@ -26,6 +28,7 @@ class RemoteActivity : BaseActivity() {
     private lateinit var binding: ActivityRemoteBinding
     private val connection: ConnectionManager get() = (application as App).connectionManager
     private var repeatJob: Job? = null
+    private var decodeJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,7 +56,16 @@ class RemoteActivity : BaseActivity() {
 
         lifecycleScope.launch {
             ImageStore.latest.collect { frame ->
-                if (frame != null) binding.imageView.setImageBitmap(ImageEnhancer.toBitmap(frame))
+                if (frame == null) {
+                    binding.hint.text = getString(R.string.remote_no_image)
+                    return@collect
+                }
+                /* 解码在后台线程做，主线程只设置图片 */
+                decodeJob?.cancel()
+                decodeJob = launch {
+                    val bmp = withContext(Dispatchers.Default) { ImageEnhancer.toBitmap(frame) }
+                    if (isActive) binding.imageView.setImageBitmap(bmp)
+                }
             }
         }
     }
