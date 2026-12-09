@@ -78,13 +78,24 @@ class SettingsActivity : BaseActivity() {
     private fun downloadAndInstall(release: ReleaseInfo) {
         lifecycleScope.launch {
             val dir = File(externalCacheDir ?: cacheDir, "updates").apply { mkdirs() }
-            val apk = File(dir, "update.apk")
+            /* 每个版本一个文件名：避免任何旧文件被当成新包（1.4 曾被重复安装）。 */
+            val apk = File(dir, "update-" + release.tag.replace('/', '_') + ".apk")
             apk.delete()
             try {
                 withContext(Dispatchers.IO) { UpdateChecker.download(release, apk) }
             } catch (e: Exception) {
                 apk.delete()
                 toast(getString(R.string.update_failed, e.message ?: "下载失败"))
+                return@launch
+            }
+            /* 装之前核对 APK 里真正的版本号，对不上就不装，并把实际版本告诉用户。 */
+            val info = packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            val downloadedCode = info?.let {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
+            } ?: -1L
+            if (downloadedCode <= BuildConfig.VERSION_CODE.toLong()) {
+                apk.delete()
+                toast(getString(R.string.update_wrong_file, info?.versionName ?: "?", BuildConfig.VERSION_NAME))
                 return@launch
             }
             install(apk)
