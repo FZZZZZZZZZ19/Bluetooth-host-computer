@@ -56,18 +56,23 @@ Debug 版 APK 已用调试证书签名，可直接安装到手机：
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 发布 Release 版（需签名）
+### 发布 Release 版（正式签名）
 
-```bash
-# 1. 生成签名密钥（仅首次）
-keytool -genkey -v -keystore release.jks -alias key0 \
-        -keyalg RSA -keysize 2048 -validity 10000
+正式签名已接入构建：仓库根目录放一个 **不提交** 的 `keystore.properties`（已加入 `.gitignore`）：
 
-# 2. 在 app/build.gradle.kts 中配置 signingConfigs，或使用
-#    Build → Generate Signed Bundle / APK 向导
-# 3. 构建
-./gradlew assembleRelease
+```properties
+storeFile=release.jks
+storePassword=******
+keyAlias=bluetooth-assistant
+keyPassword=******      # PKCS12 密钥库与 store 同口令
 ```
+
+之后 `./gradlew assembleRelease` 即输出已签名的 `app/build/outputs/apk/release/app-release.apk`。
+没有 `keystore.properties` 时会退回调试签名，保证他人克隆后仍能构建。
+
+> ⚠️ `release.jks` 与口令务必自行备份：丢失后无法再发布能覆盖安装的更新。
+> ⚠️ 更换签名密钥后，已安装旧签名的设备必须先卸载再安装（Android 拒绝跨签名覆盖升级）。
+> v1.0～v1.2 用调试证书签名，与 v1.3 起的正式签名不同，所以从 1.2 升级到 1.3 需卸载一次。
 
 ## 使用说明
 
