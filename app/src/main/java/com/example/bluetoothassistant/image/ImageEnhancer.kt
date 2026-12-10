@@ -7,7 +7,8 @@ import android.graphics.Color
 object ImageEnhancer {
     private const val SCALE = 4
 
-    fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap {
+    /** enhance = false 时只放大，不拉对比度也不锐化，方便看原始画面 */
+    fun toBitmap(frame: ImageFrameParser.ImageFrame, enhance: Boolean = true): Bitmap {
         val w = frame.width
         val h = frame.height
         var lo = 255
@@ -20,7 +21,8 @@ object ImageEnhancer {
         val span = (hi - lo).coerceAtLeast(1)
         val small = IntArray(w * h)
         for (i in small.indices) {
-            val g = (((frame.gray[i].toInt() and 0xff) - lo) * 255 / span).coerceIn(0, 255)
+            val raw = frame.gray[i].toInt() and 0xff
+            val g = if (enhance) (((raw - lo) * 255) / span).coerceIn(0, 255) else raw
             small[i] = Color.rgb(g, g, g)
         }
         val src = Bitmap.createBitmap(small, w, h, Bitmap.Config.ARGB_8888)
@@ -28,6 +30,7 @@ object ImageEnhancer {
         val sh = h * SCALE
         val big = Bitmap.createScaledBitmap(src, sw, sh, true)
         src.recycle()
+        if (!enhance) return big
 
         val inPx = IntArray(sw * sh)
         big.getPixels(inPx, 0, sw, 0, 0, sw, sh)

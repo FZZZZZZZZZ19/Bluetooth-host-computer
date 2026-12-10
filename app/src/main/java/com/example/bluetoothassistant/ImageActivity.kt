@@ -33,6 +33,8 @@ class ImageActivity : BaseActivity() {
     private var good = 0
     private var bad = 0
     private var decodeJob: Job? = null
+    /** true = 锐化+对比度，false = 原图直接放大 */
+    private var enhanced = true
 
     private val savePngLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -59,6 +61,13 @@ class ImageActivity : BaseActivity() {
                 if (current == null) binding.imageInfo.text = "等待图像…  帧 $g · 坏帧 $b"
             }
         }
+
+        binding.btnMode.setOnClickListener {
+            enhanced = !enhanced
+            updateModeLabel()
+            current?.let { showAsync(it) }
+        }
+        updateModeLabel()
 
         binding.btnHistory.setOnClickListener { showHistory() }
 
@@ -93,13 +102,17 @@ class ImageActivity : BaseActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap = ImageEnhancer.toBitmap(frame)
+    private fun toBitmap(frame: ImageFrameParser.ImageFrame): Bitmap = ImageEnhancer.toBitmap(frame, enhanced)
+
+    private fun updateModeLabel() {
+        binding.btnMode.text = getString(if (enhanced) R.string.image_sharp_on else R.string.image_sharp_off)
+    }
 
     /** 解码与锐化放到后台线程，主线程只负责设置图片。 */
     private fun showAsync(frame: ImageFrameParser.ImageFrame) {
         decodeJob?.cancel()
         decodeJob = lifecycleScope.launch {
-            val bmp = withContext(Dispatchers.Default) { ImageEnhancer.toBitmap(frame) }
+            val bmp = withContext(Dispatchers.Default) { ImageEnhancer.toBitmap(frame, enhanced) }
             if (isActive) binding.imageView.setImageBitmap(bmp)
         }
     }
