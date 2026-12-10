@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.bluetoothassistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "2.0.5"
+        versionCode = 18
+        versionName = "2.0.6"
     }
 
     signingConfigs {
@@ -69,4 +69,5 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4")
+    testImplementation("junit:junit:4.13.2")
 }

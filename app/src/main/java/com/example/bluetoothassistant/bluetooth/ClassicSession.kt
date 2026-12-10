@@ -94,13 +94,15 @@ class ClassicSession(
     }
 
     private suspend fun readLoop(sock: BluetoothSocket) {
-        val buffer = ByteArray(1024)
+        val buffer = ByteArray(4096)
         try {
             while (currentCoroutineContext().isActive) {
                 val n = sock.inputStream.read(buffer)
                 if (n <= 0) break
-                val data = buffer.copyOf(n)
-                withContext(Dispatchers.Main) { onData(data) }
+                /* 直接在 IO 线程投递：onData 只是 Channel.trySend，线程安全。
+                 * 以前每块都切到主线程，读取被界面拖慢，115200 下模块缓冲区溢出会静默丢字节，
+                 * 表现为帧头完好、后面缺字节的 CRC 失败。 */
+                onData(buffer.copyOf(n))
             }
             // 对端主动关闭（read 返回 EOF）
             if (currentCoroutineContext().isActive) {
