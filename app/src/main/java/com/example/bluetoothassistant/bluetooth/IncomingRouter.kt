@@ -17,10 +17,26 @@ import kotlinx.coroutines.launch
  */
 object IncomingRouter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val parser = ImageFrameParser({ frame -> ImageStore.put(frame) }, { ImageStore.bad() })
     private val _text = MutableSharedFlow<ByteArray>(extraBufferCapacity = 256)
     val text: SharedFlow<ByteArray> = _text.asSharedFlow()
     private var started = false
+    private var lastBadReport = 0L
+
+    private val parser = ImageFrameParser(
+        { frame -> ImageStore.put(frame) },
+        { bad ->
+            ImageStore.bad()
+            /* 每秒最多打一条：给出本机算的 CRC 和收到的 CRC。
+             * 两者互为字节翻转说明是字节序/范围问题，完全不同说明是链路丢字节。 */
+            val now = System.currentTimeMillis()
+            if (now - lastBadReport >= 1000) {
+                lastBadReport = now
+                val line = "\r\n[img bad] seq=${bad.seq} len=${bad.len} " +
+                    "calc=${"%08X".format(bad.calc)} got=${"%08X".format(bad.sent)}\r\n"
+                _text.tryEmit(line.toByteArray())
+            }
+        }
+    )
 
     fun start(connection: ConnectionManager) {
         if (started) return

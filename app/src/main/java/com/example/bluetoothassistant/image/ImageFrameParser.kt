@@ -13,10 +13,13 @@ import java.util.zip.CRC32
  * 字节流里可能夹着普通文本（如 VOFA 数据），不属于图像帧的字节会原样返回给调用方。
  */
 class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
-                       private val onBadFrame: () -> Unit = {}) {
+                       private val onBadFrame: (BadFrame) -> Unit = {}) {
 
     /** 一张解码后的灰度图（每像素 0..255） */
     class ImageFrame(val seq: Int, val width: Int, val height: Int, val gray: ByteArray)
+
+    /** CRC 不匹配的帧：带上本机算出的和收到的校验值，便于判断是丢字节还是格式问题 */
+    class BadFrame(val seq: Int, val len: Int, val calc: Long, val sent: Long)
 
     private var buf = ByteArray(0)
 
@@ -61,7 +64,7 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
                 pos = i + total
             } else {
                 // 校验失败：帧到了但内容坏了（通常是链路丢字节），计数后按普通字节放行
-                onBadFrame()
+                onBadFrame(BadFrame(seq, len, crc, sent))
                 passthrough.write(buf[i].toInt())
                 pos = i + 1
             }
