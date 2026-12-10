@@ -21,20 +21,33 @@ object IncomingRouter {
     val text: SharedFlow<ByteArray> = _text.asSharedFlow()
     private var started = false
     private var lastBadReport = 0L
+    private var lastStatReport = 0L
 
     private val parser = ImageFrameParser(
         { frame -> ImageStore.put(frame) },
         { bad ->
             ImageStore.bad()
-            /* 每秒最多打一条坏块信息，便于判断链路质量 */
+            /* 每秒最多打一条坏块信息，带上两个 CRC 值 */
             val now = System.currentTimeMillis()
             if (now - lastBadReport >= 1000) {
                 lastBadReport = now
-                val line = "\r\n[img bad] seq=${bad.seq} idx=${bad.index} ${bad.reason}\r\n"
+                val line = "\r\n[img bad] seq=${bad.seq} idx=${bad.index} ${bad.reason} " +
+                    "calc=%04X got=%04X\r\n".format(bad.calc, bad.got)
                 _text.tryEmit(line.toByteArray())
             }
         }
     )
+
+    /** 每 2 秒一行统计：好块 / 坏块 / 完整帧，链路质量一眼可见 */
+    private fun reportStats() {
+        val now = System.currentTimeMillis()
+        if (now - lastStatReport < 2000) return
+        if (parser.chunksOk == 0 && parser.chunksBad == 0) return
+        lastStatReport = now
+        val line = "\r\n[img] ok=${parser.chunksOk} bad=${parser.chunksBad} " +
+            "frames=${ImageStore.stats.value.first}\r\n"
+        _text.tryEmit(line.toByteArray())
+    }
 
     fun start(connection: ConnectionManager) {
         if (started) return
@@ -43,6 +56,7 @@ object IncomingRouter {
             connection.incoming.collect { data ->
                 val rest = parser.feed(data)
                 if (rest.isNotEmpty()) _text.tryEmit(rest)
+                reportStats()
             }
         }
     }

@@ -21,7 +21,7 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
     class ImageFrame(val seq: Int, val width: Int, val height: Int, val gray: ByteArray)
 
     /** 一个校验失败的块 */
-    class BadFrame(val seq: Int, val index: Int, val reason: String)
+    class BadFrame(val seq: Int, val index: Int, val reason: String, val calc: Int = 0, val got: Int = 0)
 
     private var buf = ByteArray(0)
 
@@ -34,6 +34,9 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
     private var frameMask = LongArray(0)
     private var frameGot = 0
     private var lastChunkMs = 0L
+    /** 最近一块的接收统计，供上层打日志 */
+    var chunksOk = 0; private set
+    var chunksBad = 0; private set
 
     fun feed(data: ByteArray): ByteArray {
         /* 丢块时整张图永远凑不齐：停了一段时间就把已收到的部分交出去 */
@@ -82,7 +85,8 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
                 acceptChunk(seq, w, h, n, idx, buf, i + HDR, len)
                 pos = i + total
             } else {
-                onBadFrame(BadFrame(seq, idx, "crc"))
+                chunksBad++
+                onBadFrame(BadFrame(seq, idx, "crc", calc, sent))
                 /* 这块内容不可信，但长度字段仍可参考：从魔术字后继续找下一块 */
                 passthrough.write(buf[i].toInt() and 0xff)
                 pos = i + 1
@@ -111,6 +115,7 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
         if (slot >= frameMask.size || (frameMask[slot] and bit) != 0L) return
         frameMask[slot] = frameMask[slot] or bit
         frameGot++
+        chunksOk++
         lastChunkMs = System.currentTimeMillis()
         frameData?.let { System.arraycopy(src, off, it, idx * CHUNK, len) }
         if (frameGot == frameN) {
