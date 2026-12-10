@@ -26,13 +26,11 @@ object IncomingRouter {
         { frame -> ImageStore.put(frame) },
         { bad ->
             ImageStore.bad()
-            /* 每秒最多打一条：给出本机算的 CRC 和收到的 CRC。
-             * 两者互为字节翻转说明是字节序/范围问题，完全不同说明是链路丢字节。 */
+            /* 每秒最多打一条坏块信息，便于判断链路质量 */
             val now = System.currentTimeMillis()
             if (now - lastBadReport >= 1000) {
                 lastBadReport = now
-                val line = "\r\n[img bad] seq=${bad.seq} len=${bad.len} " +
-                    "calc=${"%08X".format(bad.calc)} got=${"%08X".format(bad.sent)}\r\n"
+                val line = "\r\n[img bad] seq=${bad.seq} idx=${bad.index} ${bad.reason}\r\n"
                 _text.tryEmit(line.toByteArray())
             }
         }

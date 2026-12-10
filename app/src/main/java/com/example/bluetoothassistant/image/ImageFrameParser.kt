@@ -1,71 +1,90 @@
 package com.example.bluetoothassistant.image
 
-import java.util.zip.CRC32
-
 /**
- * 解析下位机的图传帧（HC-06 / UART3）。
+ * 解析分块图传（HC-06 / UART3）。
  *
- * 帧格式（小端）：
- *   AA 55 49 4D | fmt u8 (1 = gray4) | w u16 | h u16 | seq u16 | len u16 | payload | crc32 u32
- * payload：逐行，每字节两个像素，高 4 位为左像素，0 黑 .. 15 白。
- * crc32 为标准 CRC-32（zlib），覆盖帧头（含魔术字）与 payload。
+ * 每块自成一体，自带魔术字和 CRC16：
+ *   AA 55 49 4D | fmt u8 (1 = gray4) | w u16 | h u16 | seq u16 | idx u8 | n u8 | len u8
+ *               | data[len] | crc16 u16
+ * crc16 为 CRC-16/CCITT-FALSE（0x1021，初值 0xFFFF），覆盖 fmt..data。
+ * data 是 payload 的第 idx*120 字节起的 len 字节；两个像素一字节，高 4 位在前。
  *
- * 字节流里可能夹着普通文本（如 VOFA 数据），不属于图像帧的字节会原样返回给调用方。
+ * 这样丢字节只影响当前这一块（120 字节 ≈ 4% 画面），下一块的魔术字就能重新对齐，
+ * 不会像整帧 CRC 那样一错就整张报废。
  */
 class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
-                       private val onBadFrame: (BadFrame) -> Unit = {}) {
+                       private val onBadFrame: (BadFrame) -> Unit = {},
+                       /** 这么久没有新块就把已收到的部分先显示出来（丢块时不至于整张空白） */
+                       private val partialTimeoutMs: Long = 800) {
 
     /** 一张解码后的灰度图（每像素 0..255） */
     class ImageFrame(val seq: Int, val width: Int, val height: Int, val gray: ByteArray)
 
-    /** CRC 不匹配的帧：带上本机算出的和收到的校验值，便于判断是丢字节还是格式问题 */
-    class BadFrame(val seq: Int, val len: Int, val calc: Long, val sent: Long)
+    /** 一个校验失败的块 */
+    class BadFrame(val seq: Int, val index: Int, val reason: String)
 
     private var buf = ByteArray(0)
 
-    /**
-     * 喂入一段字节，返回其中不属于图像帧的字节（按原始顺序拼接）。
-     * 完整且 CRC 正确的图像帧通过 [onImage] 回调交出。
-     */
+    /* 正在拼的图 */
+    private var frameSeq = -1
+    private var frameW = 0
+    private var frameH = 0
+    private var frameN = 0
+    private var frameData: ByteArray? = null
+    private var frameMask = LongArray(0)
+    private var frameGot = 0
+    private var lastChunkMs = 0L
+
     fun feed(data: ByteArray): ByteArray {
+        /* 丢块时整张图永远凑不齐：停了一段时间就把已收到的部分交出去 */
+        if (frameSeq >= 0 && frameGot > 0 && partialTimeoutMs >= 0 &&
+            System.currentTimeMillis() - lastChunkMs > partialTimeoutMs) {
+            if (frameGot < frameN) onBadFrame(BadFrame(frameSeq, -1, "incomplete $frameGot/$frameN"))
+            emit()
+            frameSeq = -1
+            frameGot = 0
+        }
         buf += data
         val passthrough = java.io.ByteArrayOutputStream()
         var pos = 0
         while (true) {
             val i = indexOfMagic(buf, pos)
             if (i < 0) {
-                // 没有魔术字：只保留末尾可能是魔术字开头的字节（被切开的魔术字），其余都是普通字节
                 val keep = maxOf(buf.size - partialMagicLength(buf), pos)
                 passthrough.write(buf, pos, keep - pos)
                 pos = keep
                 break
             }
             passthrough.write(buf, pos, i - pos)
-            if (buf.size < i + HEADER) { pos = i; break }
+            if (buf.size < i + HDR) { pos = i; break }
+
             val fmt = buf[i + 4].toInt() and 0xff
             val w = u16(buf, i + 5)
             val h = u16(buf, i + 7)
             val seq = u16(buf, i + 9)
-            val len = u16(buf, i + 11)
-            if (fmt != GRAY4 || w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM || len * 2 != w * h) {
-                passthrough.write(buf[i].toInt())
+            val idx = buf[i + 11].toInt() and 0xff
+            val n = buf[i + 12].toInt() and 0xff
+            val len = buf[i + 13].toInt() and 0xff
+
+            if (fmt != GRAY4 || w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM ||
+                idx >= n || n > MAX_CHUNKS || len == 0 || len > CHUNK ||
+                idx * CHUNK + len > w * h / 2) {
+                passthrough.write(buf[i].toInt() and 0xff)
                 pos = i + 1
                 continue
             }
-            val total = HEADER + len + 4
+            val total = HDR + len + 2
             if (buf.size < i + total) { pos = i; break }
-            val crc = CRC32().apply { update(buf, i, HEADER + len) }.value
-            val sent = (buf[i + total - 4].toLong() and 0xff) or
-                ((buf[i + total - 3].toLong() and 0xff) shl 8) or
-                ((buf[i + total - 2].toLong() and 0xff) shl 16) or
-                ((buf[i + total - 1].toLong() and 0xff) shl 24)
-            if (crc == sent) {
-                onImage(ImageFrame(seq, w, h, unpack(buf, i + HEADER, w, h)))
+
+            val calc = crc16(buf, i + 4, HDR - 4 + len)
+            val sent = u16(buf, i + HDR + len)
+            if (calc == sent) {
+                acceptChunk(seq, w, h, n, idx, buf, i + HDR, len)
                 pos = i + total
             } else {
-                // 校验失败：帧到了但内容坏了（通常是链路丢字节），计数后按普通字节放行
-                onBadFrame(BadFrame(seq, len, crc, sent))
-                passthrough.write(buf[i].toInt())
+                onBadFrame(BadFrame(seq, idx, "crc"))
+                /* 这块内容不可信，但长度字段仍可参考：从魔术字后继续找下一块 */
+                passthrough.write(buf[i].toInt() and 0xff)
                 pos = i + 1
             }
         }
@@ -73,18 +92,57 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
         return passthrough.toByteArray()
     }
 
-    private fun unpack(src: ByteArray, off: Int, w: Int, h: Int): ByteArray {
-        val out = ByteArray(w * h)
-        var k = 0
-        for (p in 0 until (w * h) / 2) {
-            val b = src[off + p].toInt() and 0xff
-            out[k++] = ((b ushr 4) * 17).toByte()
-            out[k++] = ((b and 15) * 17).toByte()
+    private fun acceptChunk(seq: Int, w: Int, h: Int, n: Int, idx: Int, src: ByteArray, off: Int, len: Int) {
+        if (seq != frameSeq) {
+            if (frameSeq >= 0 && frameGot > 0) onBadFrame(BadFrame(frameSeq, -1, "incomplete $frameGot/$frameN"))
+            frameSeq = seq
+            frameW = w
+            frameH = h
+            frameN = n
+            val bytes = w * h / 2
+            if (frameData?.size != bytes) frameData = ByteArray(bytes)
+            frameData?.fill(0)
+            frameMask = LongArray((n + 63) / 64)
+            frameGot = 0
+            lastChunkMs = System.currentTimeMillis()
         }
-        return out
+        val slot = idx / 64
+        val bit = 1L shl (idx % 64)
+        if (slot >= frameMask.size || (frameMask[slot] and bit) != 0L) return
+        frameMask[slot] = frameMask[slot] or bit
+        frameGot++
+        lastChunkMs = System.currentTimeMillis()
+        frameData?.let { System.arraycopy(src, off, it, idx * CHUNK, len) }
+        if (frameGot == frameN) {
+            emit()
+            frameSeq = -1
+            frameGot = 0
+        }
     }
 
-    /** 末尾若干字节与魔术字开头吻合（可能是被切开的魔术字），返回需要保留的长度（0..3） */
+    private fun emit() {
+        val data = frameData ?: return
+        val gray = ByteArray(frameW * frameH)
+        var k = 0
+        for (p in data.indices) {
+            val b = data[p].toInt() and 0xff
+            if (k < gray.size) gray[k++] = ((b ushr 4) * 17).toByte()
+            if (k < gray.size) gray[k++] = ((b and 15) * 17).toByte()
+        }
+        onImage(ImageFrame(frameSeq, frameW, frameH, gray))
+    }
+
+    private fun crc16(b: ByteArray, off: Int, len: Int): Int {
+        var crc = 0xFFFF
+        for (i in off until off + len) {
+            crc = crc xor ((b[i].toInt() and 0xff) shl 8)
+            repeat(8) {
+                crc = if (crc and 0x8000 != 0) ((crc shl 1) xor 0x1021) and 0xFFFF else (crc shl 1) and 0xFFFF
+            }
+        }
+        return crc and 0xFFFF
+    }
+
     private fun partialMagicLength(b: ByteArray): Int {
         for (n in 3 downTo 1) {
             if (b.size < n) continue
@@ -108,8 +166,10 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
 
     companion object {
         private val MAGIC = byteArrayOf(0xAA.toByte(), 0x55, 0x49, 0x4D)
-        private const val HEADER = 13
+        const val HDR = 14
+        const val CHUNK = 120
         private const val GRAY4 = 1
         private const val MAX_DIM = 1024
+        private const val MAX_CHUNKS = 64
     }
 }
