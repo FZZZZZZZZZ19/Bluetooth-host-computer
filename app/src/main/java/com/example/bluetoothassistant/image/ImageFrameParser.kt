@@ -21,7 +21,8 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
     class ImageFrame(val seq: Int, val width: Int, val height: Int, val gray: ByteArray)
 
     /** 一个校验失败的块 */
-    class BadFrame(val seq: Int, val index: Int, val reason: String, val calc: Int = 0, val got: Int = 0)
+    class BadFrame(val seq: Int, val index: Int, val reason: String, val calc: Int = 0,
+                   val got: Int = 0, val headHex: String = "")
 
     private var buf = ByteArray(0)
 
@@ -86,7 +87,9 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
                 pos = i + total
             } else {
                 chunksBad++
-                onBadFrame(BadFrame(seq, idx, "crc", calc, sent))
+                val head = (i until minOf(i + 20, buf.size))
+                    .joinToString("") { "%02X".format(buf[it].toInt() and 0xff) }
+                onBadFrame(BadFrame(seq, idx, "crc", calc, sent, head))
                 /* 这块内容不可信，但长度字段仍可参考：从魔术字后继续找下一块 */
                 passthrough.write(buf[i].toInt() and 0xff)
                 pos = i + 1

@@ -99,4 +99,18 @@ class ImageFrameParserTest {
         p.feed(junk + chunks(payload(), 2))
         assertEquals(1, good)
     }
+
+    /** 固件 image_tx.c 真实发出的一块（host 端导出），必须被接受 */
+    @Test
+    fun acceptsTheFirmwareChunkByteForByte() {
+        val hex = "AA55494D015E003C00010000187800000000111111112222222233333333444444445555555566666666777777778888888899999999AAAAAAAABBBBBB0000000111111112222222233333333444444445555555566666666777777778888888899999999AAAAAAAABBBBBBB000000111111112222222233333333444444445555555566666647F3"
+        val bytes = ByteArray(hex.length / 2) {
+            hex.substring(it * 2, it * 2 + 2).toInt(16).toByte()
+        }
+        val bad = mutableListOf<ImageFrameParser.BadFrame>()
+        var ok = 0
+        val p = ImageFrameParser({ ok++ }, { bad.add(it) }, partialTimeoutMs = -1)
+        p.feed(bytes)
+        assertTrue("固件真实块不应被判坏: ${'$'}{bad.map { it.reason }}", bad.none { it.reason == "crc" })
+    }
 }
