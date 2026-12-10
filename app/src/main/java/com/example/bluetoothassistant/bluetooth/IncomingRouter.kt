@@ -23,6 +23,7 @@ object IncomingRouter {
     private var conn: ConnectionManager? = null
     private var lastBadReport = 0L
     private var lastStatReport = 0L
+    private var lastRetrySeq = -1
 
     private val parser = ImageFrameParser(
         { frame -> ImageStore.put(frame) },
@@ -40,6 +41,8 @@ object IncomingRouter {
         onMissing = { seq, missing ->
             /* 点名要缺的块：固件按 'R<seq4><idx2>' 重发一次，丢了也不影响别人 */
             conn?.let { c ->
+                if (seq == lastRetrySeq) return@let
+                lastRetrySeq = seq
                 for (idx in missing.take(MAX_RETRY_PER_FRAME)) {
                     c.send("R%04X%02X\n".format(seq, idx).toByteArray())
                 }

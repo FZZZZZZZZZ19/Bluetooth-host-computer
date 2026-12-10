@@ -37,6 +37,8 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
     private var frameMask = LongArray(0)
     private var frameGot = 0
     private var lastChunkMs = 0L
+    /** 已经交出去的帧号：同一帧迟到的块不再重新拼装，否则会陷入“超时->要重传->超时”的死循环 */
+    private var doneSeq = -1
     /** 最近一块的接收统计，供上层打日志 */
     var chunksOk = 0; private set
     var chunksBad = 0; private set
@@ -50,6 +52,7 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
                 onMissing(frameSeq, missingIndices())
             }
             emit()
+            doneSeq = frameSeq
             frameSeq = -1
             frameGot = 0
         }
@@ -105,6 +108,7 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
     }
 
     private fun acceptChunk(seq: Int, w: Int, h: Int, n: Int, idx: Int, src: ByteArray, off: Int, len: Int) {
+        if (seq == doneSeq) return
         if (seq != frameSeq) {
             if (frameSeq >= 0 && frameGot > 0) onBadFrame(BadFrame(frameSeq, -1, "incomplete $frameGot/$frameN"))
             frameSeq = seq
@@ -128,6 +132,7 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
         frameData?.let { System.arraycopy(src, off, it, idx * CHUNK, len) }
         if (frameGot == frameN) {
             emit()
+            doneSeq = frameSeq
             frameSeq = -1
             frameGot = 0
         }
