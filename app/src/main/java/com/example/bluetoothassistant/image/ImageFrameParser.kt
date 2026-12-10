@@ -15,7 +15,9 @@ package com.example.bluetoothassistant.image
 class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
                        private val onBadFrame: (BadFrame) -> Unit = {},
                        /** 这么久没有新块就把已收到的部分先显示出来（丢块时不至于整张空白） */
-                       private val partialTimeoutMs: Long = 800) {
+                       private val partialTimeoutMs: Long = 800,
+                       /** 这一帧缺了哪些块：上层据此向上位机要重传 */
+                       private val onMissing: (seq: Int, missing: List<Int>) -> Unit = { _, _ -> }) {
 
     /** 一张解码后的灰度图（每像素 0..255） */
     class ImageFrame(val seq: Int, val width: Int, val height: Int, val gray: ByteArray)
@@ -43,7 +45,10 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
         /* 丢块时整张图永远凑不齐：停了一段时间就把已收到的部分交出去 */
         if (frameSeq >= 0 && frameGot > 0 && partialTimeoutMs >= 0 &&
             System.currentTimeMillis() - lastChunkMs > partialTimeoutMs) {
-            if (frameGot < frameN) onBadFrame(BadFrame(frameSeq, -1, "incomplete $frameGot/$frameN"))
+            if (frameGot < frameN) {
+                onBadFrame(BadFrame(frameSeq, -1, "incomplete $frameGot/$frameN"))
+                onMissing(frameSeq, missingIndices())
+            }
             emit()
             frameSeq = -1
             frameGot = 0
@@ -126,6 +131,17 @@ class ImageFrameParser(private val onImage: (ImageFrame) -> Unit,
             frameSeq = -1
             frameGot = 0
         }
+    }
+
+    /** 当前帧还没收到的块号 */
+    private fun missingIndices(): List<Int> {
+        val out = ArrayList<Int>()
+        for (i in 0 until frameN) {
+            val slot = i / 64
+            val bit = 1L shl (i % 64)
+            if (slot >= frameMask.size || (frameMask[slot] and bit) == 0L) out.add(i)
+        }
+        return out
     }
 
     private fun emit() {

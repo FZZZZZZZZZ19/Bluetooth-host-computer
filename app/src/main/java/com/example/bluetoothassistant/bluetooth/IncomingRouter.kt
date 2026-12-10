@@ -20,6 +20,7 @@ object IncomingRouter {
     private val _text = MutableSharedFlow<ByteArray>(extraBufferCapacity = 256)
     val text: SharedFlow<ByteArray> = _text.asSharedFlow()
     private var started = false
+    private var conn: ConnectionManager? = null
     private var lastBadReport = 0L
     private var lastStatReport = 0L
 
@@ -34,6 +35,14 @@ object IncomingRouter {
                 val line = "\r\n[img bad] seq=${bad.seq} idx=${bad.index} ${bad.reason} " +
                     "calc=%04X got=%04X\r\n".format(bad.calc, bad.got)
                 _text.tryEmit(line.toByteArray())
+            }
+        },
+        onMissing = { seq, missing ->
+            /* 点名要缺的块：固件按 'R<seq4><idx2>' 重发一次，丢了也不影响别人 */
+            conn?.let { c ->
+                for (idx in missing.take(MAX_RETRY_PER_FRAME)) {
+                    c.send("R%04X%02X\n".format(seq, idx).toByteArray())
+                }
             }
         }
     )
@@ -52,6 +61,7 @@ object IncomingRouter {
     fun start(connection: ConnectionManager) {
         if (started) return
         started = true
+        conn = connection
         scope.launch {
             connection.incoming.collect { data ->
                 val rest = parser.feed(data)
@@ -60,4 +70,6 @@ object IncomingRouter {
             }
         }
     }
+
+    private const val MAX_RETRY_PER_FRAME = 12
 }
