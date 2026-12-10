@@ -12,16 +12,26 @@
         android:layout_height="?attr/actionBarSize"
         app:title="@string/remote_title" />
 
-    <ImageView
-        android:id="@+id/imageView"
+    <!-- 遥控页显示与终端相同的接收文本；新内容到达时滚到最底部看最新一行 -->
+    <ScrollView
+        android:id="@+id/logScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8dp"
         android:layout_weight="1"
-        android:adjustViewBounds="true"
-        android:background="#000000"
-        android:contentDescription="@string/remote_title"
-        android:scaleType="fitCenter" />
+        android:fillViewport="true">
+
+        <TextView
+            android:id="@+id/logView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_log"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:textColor="?attr/colorOnSurface"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+    </ScrollView>
 
     <TextView
         android:id="@+id/stats"

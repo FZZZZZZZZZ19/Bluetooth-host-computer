@@ -1,6 +1,5 @@
 package com.example.bluetoothassistant
 
-import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -8,18 +7,16 @@ import android.view.View
 import androidx.lifecycle.lifecycleScope
 import com.example.bluetoothassistant.base.BaseActivity
 import com.example.bluetoothassistant.bluetooth.ConnectionManager
+import com.example.bluetoothassistant.bluetooth.IncomingRouter
 import com.example.bluetoothassistant.databinding.ActivityRemoteBinding
-import com.example.bluetoothassistant.image.ImageEnhancer
 import com.example.bluetoothassistant.image.ImageStore
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * 遥控页：上方实时图像，下方方向键 + START。
+ * 遥控页：上方显示与终端相同的接收文本，下方方向键 + START。
  * 按住方向键期间每 300 ms 重发一次（固件 800 ms 无命令即停），松手发送 S。
  * START 发送 P，让车按主菜单 start 的流程进入巡线。
  */
@@ -28,7 +25,9 @@ class RemoteActivity : BaseActivity() {
     private lateinit var binding: ActivityRemoteBinding
     private val connection: ConnectionManager get() = (application as App).connectionManager
     private var repeatJob: Job? = null
-    private var decodeJob: Job? = null
+
+    private val logBuilder = StringBuilder()
+    private var renderPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,18 +60,27 @@ class RemoteActivity : BaseActivity() {
         }
 
         lifecycleScope.launch {
-            ImageStore.latest.collect { frame ->
-                if (frame == null) {
-                    binding.hint.text = getString(R.string.remote_no_image)
-                    return@collect
-                }
-                /* 解码在后台线程做，主线程只设置图片 */
-                decodeJob?.cancel()
-                decodeJob = launch {
-                    val bmp = withContext(Dispatchers.Default) { ImageEnhancer.toBitmap(frame) }
-                    if (isActive) binding.imageView.setImageBitmap(bmp)
-                }
-            }
+            /* 和终端页同一路文本：图像帧已被 IncomingRouter 消费，这里只收到文本与统计行 */
+            IncomingRouter.text.collect { data -> appendText(data) }
+        }
+    }
+
+    /**
+     * 追加接收文本并滚到最底部，新数据永远显示在视野里。
+     * 数据可能又密又碎，合并 100 ms 内的多次更新只重绘一次。
+     */
+    private fun appendText(data: ByteArray) {
+        logBuilder.append(String(data, Charsets.UTF_8))
+        if (logBuilder.length > MAX_LOG_CHARS) {
+            logBuilder.delete(0, logBuilder.length - MAX_LOG_CHARS)
+        }
+        if (!renderPending) {
+            renderPending = true
+            binding.logView.postDelayed({
+                renderPending = false
+                binding.logView.text = logBuilder.toString()
+                binding.logScroll.fullScroll(View.FOCUS_DOWN)
+            }, 100)
         }
     }
 
@@ -128,5 +136,10 @@ class RemoteActivity : BaseActivity() {
             return true
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    companion object {
+        /** 遥控页只保留最近这些字符，防止长时间运行把内存撑大 */
+        private const val MAX_LOG_CHARS = 20_000
     }
 }
